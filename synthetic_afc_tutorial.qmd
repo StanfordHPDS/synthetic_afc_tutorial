@@ -1,0 +1,287 @@
+---
+title: Synthetic American Family Cohort Dataset Tutorial \vspace{-5ex}
+date: today
+date-format: long
+number-sections: false
+format:
+  pdf:
+    documentclass: article
+    include-in-header:
+      text: |
+        \usepackage{algorithm}
+        \usepackage{algpseudocode}
+        \usepackage{amsmath}
+        \usepackage[
+            citestyle=authoryear,
+            style=apa]{biblatex}
+        \usepackage{bm}
+        \usepackage{booktabs}
+        \usepackage[font=small]{caption}
+        \usepackage{comment}
+        \usepackage{dsfont}
+        \usepackage{enumitem}
+        \usepackage{float}
+        \usepackage[margin=1.0in]{geometry}
+        \usepackage{multirow}
+        \usepackage{tabularx}
+        \usepackage{threeparttable}
+        \usepackage{xcolor}
+        \usepackage{hyperref}
+        \usepackage[noabbrev, capitalise]{cleveref}
+    engine: jupyter
+bibliography: references.bib
+---
+
+```{python}
+#| include: false
+#| label: setup
+
+import os
+import sys
+import pandas as pd
+import numpy as np
+import pickle
+from IPython.display import Markdown
+from tabulate import tabulate
+
+```
+
+```{python}
+#| include: false
+#| label: import-params
+
+# Import helper functions
+path_to_this_file = os.path.abspath(".")
+params_dir = path_to_this_file.split("synthetic_afc_tutorial", 1)[0] + "synthetic_afc_tutorial/code"
+sys.path.insert(1, params_dir)
+from params import *
+
+```
+
+```{python}
+#| include: false
+#| label: def-print-func
+
+# Define rounding function
+def round_w_zeros(number, num_digits=2, leq=False):
+    """
+    Given a number and and a number of digits, return the number as a string, rounded to the number of digits, including trailing zeros.
+
+    If leq=True, replace values that are rounded to 0 given the number of digits with "<0.{num_digits - 1}1". This is intended only for numbers that can not be negative.
+    """
+    # Get rounded string
+    rounded_str = f"{number:.{num_digits}f}"
+    # Replace string with 0 if a negative 0 is returned
+    if rounded_str == f"-0.{num_digits * "0"}":
+        rounded_str = rounded_str[1:]
+    # Replace string if the absolute value of the string is greater than 0 but was rounded to 0
+    if (abs(number) > 0) and (rounded_str == f"0.{num_digits * "0"}") and leq:
+        rounded_str = f"<0.{(num_digits - 1) * "0"}1"
+    return rounded_str
+
+```
+
+```{python}
+#| include: false
+#| label: fit-class
+
+# Fit classifier to synthetic cohort if output file doesn't exist
+if not os.path.exists("./code/fit_classifier.pkl"):
+    with open("code/train_classifier.py") as file:
+        exec(file.read())
+
+```
+
+```{python}
+#| include: false
+#| label: load-results
+
+# Load estimated classifier
+with open("./code/fit_classifier.pkl", "rb") as f:
+    logreg = pickle.load(f)
+# Load cross validation results
+cvs = pd.read_csv("code/cv_results.csv")
+
+# Load classifier and results from second regression, if it exists
+if os.path.exists("./code/fit_classifier_2.pkl"):
+    with open("./code/fit_classifier_2.pkl", "rb") as f:
+        logreg2 = pickle.load(f)
+    cvs2 = pd.read_csv("code/cv_results_2.csv")
+
+```
+
+\vspace{3ex}
+
+## The Synthetic American Family Cohort Dataset
+
+PRIME Registry, established by the American Board of Family Medicine (ABFM) in 2016, is the largest Qualified Clinical Data Registry for Primary Care in the United States [@phillips2017]. It comprises millions of electronic health records (EHR) from patient visits to primary care clinicians. The American Family Cohort (AFC) is a version of PRIME Registry data that is maintained in collaboration with the Stanford Center for Population Health Sciences (PHS), designed to aid in primary care research.
+
+Because AFC contains sensitive patient healthcare information, its use for research is highly restricted. Synthetic data generation is a potential method for creating a version of sensitive data that can be used to perform research without expanding access to the original data. A synthetic version of AFC, hereafter referred to as the synthetic dataset, was generated in collaboration with ABFM and PHS to explore practical considerations when replacing real EHR with synthetic EHR in primary care research. The synthetic dataset was generated with $\epsilon$-differential privacy, a framework for ensuring theoretical privacy guarantees of real data [@Dwork2006calib].
+
+The synthetic dataset is based on patients in AFC from 2017 through 2021 who have multiple recorded serum creatinine measurements, which are used to diagnosis chronic kidney disease. We refer to the subset of AFC on which the synthetic dataset was based as the PRIME cohort. A detailed list of the variables comprising the PRIME cohort and the synthetic dataset can be found in the Appendix.
+
+## Synthetic Dataset Example Use
+
+Here, we provide an example use case of replacing AFC data with the synthetic dataset for analysis. We estimated a regression on the synthetic dataset to predict a Hypertension Diagnosis in 2017 (`has_hyp_2017`) from the following covariates, where labels in parentheses indicate column names in the synthetic dataset:
+
+* Age (`age`)
+* Sex (`is_male`)
+* County-Level Social Deprivation Index (`county_SDI`)
+* County-Level Index of Concentration at the Extremes by Income and Black/White Race (`ICE`)
+* Hispanic (`is_hispanic`)
+* Not Hispanic (`is_nothispanic`)
+* American Indian (`is_indian`)
+* Asian (`is_asian`)
+* Black (`is_black`)
+* Pacific Islander (`is_islander`)
+* White (`is_white`)
+* Existing Hypertension Diagnosis (`existing_hyp`)
+* Existing Diabetes Diagnosis (`existing_diab`)
+* Existing Chronic Kidney Disease Diagnosis (`existing_ckd`)
+
+To generate synthetic data, we carried forward health condition diagnoses from year to year (see [https://purl.stanford.edu/fs214rx9001](https://purl.stanford.edu/fs214rx9001) for details). This resulted in a synthetic dataset where the majority of patients who have a Hypertension Diagnosis in 2017 (`has_hyp_2017` = 1) also have an Existing Hypertension Diagnosis (`existing_hyp` = 1). Thus, this provides us with a setting where we expect our regression to predict Hypertension Diagnosis in 2017 to perform well when we include Existing Hypertension Diagnosis as a covariate. We also trained a second regression on the synthetic dataset to predict Hypertension Diagnosis in 2017 from the same covariates as those listed above, excluding Existing Hypertension Diagnosis.
+
+@tbl-coefs shows estimated coefficient values from these two regressions. @tbl-metrics compares classification metrics between the two regressions. We used `Python sklearn LogisticRegression()` objects to estimate each regression.
+
+```{python}
+#| echo: false
+#| label: coef-tbl
+
+# Create list of estimated coefficients
+coefs = [logreg.intercept_[0]] + logreg.coef_[0].tolist()
+coefs = [round_w_zeros(i) for i in coefs]
+
+# Set labels for table
+labels = ["Covariate", "Coefficient"]
+coef_labels = ["Intercept"] + covariate_labels
+# Generate table
+coef_table = [
+    [coef_labels[i], coefs[i]]
+    for i in range(len(covariate_labels))
+]
+
+# Update table with data from second regression, if it exists
+if os.path.exists("./code/fit_classifier_2.pkl"):
+    coefs2 = [logreg2.intercept_[0]] + logreg2.coef_[0].tolist()
+    coefs2 = [round_w_zeros(i) for i in coefs2]
+    # Add empty values in place of covariates that exist in the first regresion but not the second regression
+    diags = ["hyp", "diab", "ckd"]
+    diag_target_var = False
+    for diag in diags:
+        if diag in target_variable:
+            diag_target_var = diag
+    if diag_target_var:
+        # Find covariates with same condition diagnosis as target variable
+        diag_covars = [var for var in covariates if diag_target_var in var]
+        # Add empty strings where covariate is missing in the second regression, so list of coefficients from the two regressions are the same length
+        for covar in diag_covars:
+            coefs2.insert(covariates.index(covar) + 1, "")
+    # Update table with second regression coefficients
+    labels += ["Coefficient (Excluding Existing Hypertension)"]
+    coef_table = [
+        [coef_labels[i], coefs[i], coefs2[i]]
+        for i in range(len(covariate_labels))
+    ]
+
+```
+
+\vspace{3ex}
+
+`{python} Markdown(tabulate(coef_table, headers=labels, colalign=("left", "left", "left")))`
+
+: Estimated coefficients from logistic regressions estimated on the synthetic dataset to predict Hypertension Diagnosis in 2017. "Excluding Existing Hypertension" refers to estimated coefficients from a logistic regression estimated on the synthetic dataset that excludes Existing Hypertension as a covariate. {#tbl-coefs}
+
+```{python}
+#| echo: false
+#| label: metric-tbl
+
+# Get means and standard deviations
+cv_means = np.mean(cvs, axis=0).to_numpy()
+cv_stds = np.std(cvs, axis=0).to_numpy()
+
+# Combine means and standard deviations into strings
+cv_results = [f"{round_w_zeros(cv_means[i], leq=True)} ({round_w_zeros(cv_stds[i], leq=True)})" for i in range(len(cv_means))]
+
+# Set labels for table
+labels = ["Metric", "All Covariates"]
+metrics = ["Accuracy", "Precision", "Recall", "Specificity", "F1 Score", "AUROC"]
+
+# Combine information into list of lists for table
+cv_table = [
+    [metrics[i], cv_results[i]]
+    for i in range(len(metrics))
+]
+
+# Update table with data from second regression, if it exists
+if os.path.exists("./code/fit_classifier_2.pkl"):
+    # Get means and standard deviations
+    cv2_means = np.mean(cvs2, axis=0).to_numpy()
+    cv2_stds = np.std(cvs2, axis=0).to_numpy()
+    # Combine means and standard deviations into strings
+    cv_results_2 = [f"{round_w_zeros(cv2_means[i], leq=True)} ({round_w_zeros(cv2_stds[i], leq=True)})" for i in range(len(cv_means))]
+    # Update table
+    labels += ["Excluding Existing Hypertension"]
+    cv_table = [
+        [metrics[i], cv_results[i], cv_results_2[i]]
+        for i in range(len(metrics))
+    ]
+
+```
+
+\vspace{2ex}
+
+`{python} Markdown(tabulate(cv_table, headers=labels))`
+
+: Classification performance metrics evaluated on the synthetic dataset, comparing two regressions trained on the synthetic dataset to predict Hypertension Diagnosis in 2017. Mean values over 10 cross validation folds are reported, with standard deviations in parentheses. "All Covariates" refers to the performance of a regression trained on covariates listed in the first paragraph of this section. "Excluding Existing Hypertension" refers to the performance of a regression trained on the same covariates, excluding Existing Hypertension Diagnosis. AUROC: Area Under the Receiver Operating Characteristic Curve. {#tbl-metrics}
+
+
+## References
+
+::: {#refs}
+:::
+
+## Appendix {#sec-app}
+
+Below is a list of variables comprising the PRIME cohort and the synthetic dataset. More information on how these variables were derived in both the PRIME cohort and the synthetic dataset can be found at [https://purl.stanford.edu/fs214rx9001](https://purl.stanford.edu/fs214rx9001).
+
+-   `age`: Patient age on January 1, 2017
+-   `county_SDI`: Social deprivation index of patient county of residence
+-   `ICE`: Index of concentration at the extremes by income and Black/White race of patient county of residence
+-   `is_male`: 0 or 1; indicates whether a patient is male (1) or female (0)
+-   `is_hispanic`: 0 or 1; indicates whether a patient is Hispanic (1) or a different ethnicity (0)
+-   `is_nothispanic`: 0 or 1; indicates whether a patient is Not Hispanic (1) or a different ethnicity (0)
+-   `is_unknown_eth`: 0 or 1; indicates whether a patient's ethnicity is unknown (1) or known (0)
+-   `is_asian`: 0 or 1; indicates whether a patient is Asian (1) or a different race (0)
+-   `is_white`: 0 or 1; indicates whether a patient is White (1) or a different race (0)
+-   `is_black`: 0 or 1; indicates whether a patient is Black or African American (1) or a different race (0)
+-   `is_indian`: 0 or 1; indicates whether a patient is American Indian or Alaska Native (1) or a different race (0)
+-   `is_islander`: 0 or 1; indicates whether a patient is Native Hawaiian or Pacific Islander (1) or a different race (0)
+-   `is_unknown_race`: 0 or 1; indicates whether a patient's race is unknown (1) or known (0)
+-   `existing_hyp`: 0 or 1; indicates whether or not a patient has been diagnosed with hypertension before January 1, 2017
+-   `existing_diab`: 0 or 1; indicates whether or not a patient has been diagnosed with diabetes before January 1, 2017
+-   `existing_ckd`: 0 or 1; indicates whether or not a patient has been diagnosed with chronic kidney disease before January 1, 2017
+-   `has_hyp_2017`: 0 or 1; indicates whether or not a patient has been diagnosed with hypertension before January 1, 2018
+-   `has_diab_2017`: 0 or 1; indicates whether or not a patient has been diagnosed with diabetes before January 1, 2018
+-   `has_ckd_2017`: 0 or 1; indicates whether or not a patient has been diagnosed with chronic kidney disease before January 1, 2018
+-   `creat_2017`: The average of a patient's serum creatinine measurements recorded in 2017
+-   `egfr_2017`: The average of a patient's eGFR, calculated from serum creatinine measurements recorded in 2017
+-   `has_hyp_2018`: 0 or 1; indicates whether or not a patient has been diagnosed with hypertension before January 1, 2019
+-   `has_diab_2018`: 0 or 1; indicates whether or not a patient has been diagnosed with diabetes before January 1, 2019
+-   `has_ckd_2018`: 0 or 1; indicates whether or not a patient has been diagnosed with chronic kidney disease before January 1, 2019
+-   `creat_2018`: The average of a patient's serum creatinine measurements recorded in 2018
+-   `egfr_2018`: The average of a patient's eGFR, calculated from serum creatinine measurements recorded in 2018
+-   `has_hyp_2019`: 0 or 1; indicates whether or not a patient has been diagnosed with hypertension before January 1, 2020
+-   `has_diab_2019`: 0 or 1; indicates whether or not a patient has been diagnosed with diabetes before January 1, 2020
+-   `has_ckd_2019`: 0 or 1; indicates whether or not a patient has been diagnosed with chronic kidney disease before January 1, 2020
+-   `creat_2019`: The average of a patient's serum creatinine measurements recorded in 2019
+-   `egfr_2019`: The average of a patient's eGFR, calculated from serum creatinine measurements recorded in 2019
+-   `has_hyp_2020`: 0 or 1; indicates whether or not a patient has been diagnosed with hypertension before January 1, 2021
+-   `has_diab_2020`: 0 or 1; indicates whether or not a patient has been diagnosed with diabetes before January 1, 2021
+-   `has_ckd_2020`: 0 or 1; indicates whether or not a patient has been diagnosed with chronic kidney disease before January 1, 2021
+-   `creat_2020`: The average of a patient's serum creatinine measurements recorded in 2020
+-   `egfr_2020`: The average of a patient's eGFR, calculated from serum creatinine measurements recorded in 2020
+-   `has_hyp_2021`: 0 or 1; indicates whether or not a patient has been diagnosed with hypertension before January 1, 2022
+-   `has_diab_2021`: 0 or 1; indicates whether or not a patient has been diagnosed with diabetes before January 1, 2022
+-   `has_ckd_2021`: 0 or 1; indicates whether or not a patient has been diagnosed with chronic kidney disease before January 1, 2022
+-   `creat_2021`: The average of a patient's serum creatinine measurements recorded in 2021
+-   `egfr_2021`: The average of a patient's eGFR, calculated from serum creatinine measurements recorded in 2021
