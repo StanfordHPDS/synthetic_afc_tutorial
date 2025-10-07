@@ -2,7 +2,7 @@
 
 This repository contains an example analysis using a fully synthetic dataset based on patients in the [American Family Cohort](https://www.jabfm.org/content/30/4/559), generated in collaboration with the American Board of Family Medicine and the Stanford University Center for Population Health Sciences (PHS).
 
-Data citation and location: Gabriela Elise Basel, Malcolm Barrett, Sherri Rose. (2025). *AFC CKD SYN (Synthetic)* (Version 0.1) [Dataset]. Redivis ([DOI:10.71778/V2DW-7A53](https://doi.org/10.57761/w0dj-7193)). 
+Data citation and location: Gabriela Elise Basel, Malcolm Barrett, Sherri Rose. (2025). *AFC CKD SYN (Synthetic)* (Version 0.1) [Dataset]. Redivis ([DOI:10.71778/V2DW-7A53](https://doi.org/10.57761/cdke-k168)). 
 
 ## Setting up this repository
 
